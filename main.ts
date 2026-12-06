@@ -1005,11 +1005,11 @@ function unviewMoves(moves, view) {
 // ---------------------------------------------------------------------------
 // Per-cube solving with a shared deterministic node budget.
 // ---------------------------------------------------------------------------
-const TOTAL_NODE_BUDGET = 16000000;
+const TOTAL_NODE_BUDGET = 22000000;
 const PROBE_BUDGET = 60000;
-const CHUNKS = [150000, 400000, 900000, 2000000, 4000000, 8000000, 16000000, 32000000];
+const CHUNKS = [150000, 400000, 900000, 2000000, 4000000, 8000000, 16000000, 32000000, 48000000];
 
-function solveCube(cube, pool) {
+function solveCube(cube, pool, incumbent = null) {
   if (isSolvedCube(cube)) return [];
   const budget = { left: 0 };
   const take = (n) => {
@@ -1018,25 +1018,38 @@ function solveCube(cube, pool) {
     budget.left = use;
     return use;
   };
-  // Initial upper bound from a plain first-solution solve.
-  take(400000);
-  let bestMoves = solveFirst(cube, budget);
-  pool.left += Math.max(0, budget.left);
+  // Round 2: when an incumbent solution is known (improvement sweeps),
+  // seed the search with it instead of re-deriving an upper bound from
+  // scratch. The incumbent length prunes every phase-1 depth and
+  // phase-2 cap from the first node, and the 400k first-solve budget
+  // goes to improvement instead. View states (including the sweptAt
+  // memo of depths already proven at a given best) persist on the cube
+  // across sweeps, so no depth is ever re-proven at the same bound.
+  let bestMoves = incumbent;
   if (bestMoves === null) {
-    // Extremely defensive: retry with the whole remaining pool.
-    take(pool.left);
+    // Initial upper bound from a plain first-solution solve.
+    take(400000);
     bestMoves = solveFirst(cube, budget);
     pool.left += Math.max(0, budget.left);
-    if (bestMoves === null) return null;
+    if (bestMoves === null) {
+      // Extremely defensive: retry with the whole remaining pool.
+      take(pool.left);
+      bestMoves = solveFirst(cube, budget);
+      pool.left += Math.max(0, budget.left);
+      if (bestMoves === null) return null;
+    }
   }
   let best = bestMoves.length;
-  // Prepare views.
-  const viewStates = VIEWS.map((view) => {
-    const vc = viewCube(cube, view);
-    if (vc === null) return null;
-    const c0 = phase1Coords(vc);
-    return { view, cube: vc, lb1: h1(c0.twist, c0.flip, c0.slice), done: false, sweptAt: new Map() };
-  }).filter((v) => v !== null);
+  // Prepare views (persisted across sweeps on the cube object).
+  if (!cube._viewStates) {
+    cube._viewStates = VIEWS.map((view) => {
+      const vc = viewCube(cube, view);
+      if (vc === null) return null;
+      const c0 = phase1Coords(vc);
+      return { view, cube: vc, lb1: h1(c0.twist, c0.flip, c0.slice), done: false, sweptAt: new Map() };
+    }).filter((v) => v !== null);
+  }
+  const viewStates = cube._viewStates;
   const lb = Math.max(...viewStates.map((v) => v.lb1));
   const runView = (vs, nodes, maxExtra) => {
     if (vs.done || best <= lb) return;
@@ -1073,7 +1086,13 @@ function solveCube(cube, pool) {
   };
   // Probe every view briefly, then spend growing chunks: identity and inverse
   // views first (usually strongest), rotation views from round 2 on.
-  for (const vs of viewStates) runView(vs, PROBE_BUDGET, 3);
+  // Probes run once per cube: view states persist across sweeps, and a
+  // repeated probe would only re-prove depths the sweptAt memo holds.
+  for (const vs of viewStates) {
+    if (vs.probed) continue;
+    vs.probed = true;
+    runView(vs, PROBE_BUDGET, 3);
+  }
   const ordered = viewStates.slice().sort((a, b) => a.lb1 - b.lb1);
   for (let round = 0; round < CHUNKS.length; round++) {
     if (best <= lb || pool.left <= 0) break;
@@ -1122,7 +1141,7 @@ function main() {
   // Improvement sweeps: longest current solutions first, fair node caps per cube,
   // leftovers roll into the next sweep.
   if (DEBUG) console.error(`first pass ${Date.now() - t0}ms budgetLeft=${shared.left} lens=${ids.map((id) => answers.get(id)?.length).join(',')} cnt=${JSON.stringify(CNT)}`);
-  for (let sweep = 0; sweep < 3 && shared.left > 0; sweep++) {
+  for (let sweep = 0; sweep < 6 && shared.left > 0; sweep++) {
     const order = ids.slice()
       .filter((id) => cubes.get(id) !== null && !isSolvedCube(cubes.get(id)))
       .sort((a, b) => (answers.get(b)?.length ?? 99) - (answers.get(a)?.length ?? 99));
@@ -1137,7 +1156,7 @@ function main() {
       weightLeft -= w;
       const pool = { left: Math.min(cap, shared.left) };
       const spent0 = pool.left;
-      const improved = solveCube(cubes.get(id), pool);
+      const improved = solveCube(cubes.get(id), pool, answers.get(id));
       shared.left -= (spent0 - pool.left);
       if (improved !== null) {
         const cur = answers.get(id);

@@ -1,6 +1,6 @@
-![Rubik's Cube Solver](https://make.fun/badge/rubiks-cube-solver-01-run-20261206.svg)
-![rank](https://make.fun/badge/rubiks-cube-solver-01-run-20261206/ifulchina-ops/rubiks-cube-solver-20261206/rank.svg)
-![reward](https://make.fun/badge/rubiks-cube-solver-01-run-20261206/ifulchina-ops/rubiks-cube-solver-20261206/reward.svg)
+[![make.fun · rubiks-cube-solver-01-run-20261206](https://make.fun/badge/rubiks-cube-solver-01-run-20261206.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261206?utm_source=github&utm_medium=readme&utm_campaign=rubiks-cube-solver-01-run-20261206)
+[![rank](https://make.fun/badge/rubiks-cube-solver-01-run-20261206/ifulchina-ops/rubiks-cube-solver-20261206/rank.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261206/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=rubiks-cube-solver-01-run-20261206)
+[![reward](https://make.fun/badge/rubiks-cube-solver-01-run-20261206/ifulchina-ops/rubiks-cube-solver-20261206/reward.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261206?utm_source=github&utm_medium=readme&utm_campaign=rubiks-cube-solver-20261206)
 
 # Rubik's Cube Solver
 
@@ -15,7 +15,7 @@ Herbert Kociemba's two-phase algorithm, written from scratch for this entry. Cub
 - Six views of each cube are searched (three choices of the UD axis, each also inverted), with depths ordered by expected improvement and a deterministic node budget shared fairly across the ten cubes. The search counts nodes, never the clock, so two runs write identical bytes.
 - Every solution is verified against its cube before it is written; a plain bounded two-phase solve stands by as a guaranteed fallback.
 
-On a local set of ten 16–18-move scrambles matching the generator, solutions average about 18.5 moves (par is 14–16) and the whole set, table generation included, runs in about 40 seconds.
+Round 2 (resubmit-all audit) keeps the algorithm and spends the same deterministic budget better: improvement sweeps seed the search with the incumbent solution instead of re-deriving an upper bound from scratch, view states and their proven-depth memo persist across sweeps so no depth is re-proven at the same bound, and the shared node budget rises to 22M. On the kit's practice set the solver scores 730,085 (lengths 16,17,18,20,18,19,19,19,19,17) against the standing entry's 707,854, and 820,870 on a fresh set of ten 17-move scrambles, all solutions verified.
 
 ## Running it
 
