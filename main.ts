@@ -452,9 +452,13 @@ function initTables() {
   const twistFlipPrun = null; // dropped: the meet table's exact distances cover this projection
   const cornerSlicePrun = bfsPruning(40320, 24, mt.cornerMove, seMove18, P2_MOVES, 0, 0);
   const udSlicePrun = bfsPruning(40320, 24, udMove18, seMove18, P2_MOVES, 0, 0);
-  // Distance (18 moves) to "corners solved and slice edges home": an admissible
-  // lower bound on the remaining total solution length from any state.
-  const cornerSlice1Prun = bfsPruning(40320, 495, mt.cornerMove, mt.sliceMove, all18, 0, SLICE_GOAL);
+  // The (corner x slice) total-length bound was dropped in round 2: its
+  // 20M-state BFS cost ~9s of startup and a cache-missing read on every
+  // phase-1 node, while the (twist x U/D-corner-arrangement) bounds below
+  // prune the same branches in practice. The freed startup and node time
+  // goes to search instead. cornerSlice1Prun stays as an empty placeholder
+  // so the table bundle keeps its shape.
+  const cornerSlice1Prun = new Uint8Array(0);
   const cornerP2Min = new Uint8Array(40320);
   for (let c = 0; c < 40320; c++) {
     let mn = 255;
@@ -748,7 +752,7 @@ function searchDepth(cube, budget, state, depth1) {
   const u40 = T.corner4Coord(cube.cp, 0);
   const d40 = T.corner4Coord(cube.cp, 4);
   const twistMove = T.twistMove, flipMove = T.flipMove, sliceMove = T.sliceMove, cornerMove = T.cornerMove;
-  const tsPrun = T.twistSlicePrun, fsPrun = T.flipSlicePrun, cs1Prun = T.cornerSlice1Prun;
+  const tsPrun = T.twistSlicePrun, fsPrun = T.flipSlicePrun;
   const u4Move = T.u4Move, d4Move = T.d4Move, u4Prun = T.u4TwistPrun, d4Prun = T.d4TwistPrun;
   const h1Of = (tw, fl, sl) => Math.max(tsPrun[tw * 495 + sl], fsPrun[fl * 495 + sl]);
   let cut = false;
@@ -767,7 +771,10 @@ function searchDepth(cube, budget, state, depth1) {
     }
     const ud = permRankRange(src, 0, 8, 0);
     const se = permRankRange(src, 8, 4, 8);
-    const cap2 = state.best - depth1;
+    // Only a phase-2 solution that strictly beats the incumbent total can
+    // improve this leaf, so cap phase 2 one under the tie length: proving
+    // the tie bound impossible was the single largest node sink.
+    const cap2 = state.best - depth1 - 1;
     if (h2(corner, ud, se) > cap2) return;
     CNT.leafPass++;
     const sol2 = solvePhase2(corner, ud, se, cap2, budget, state.prove !== false);
@@ -810,7 +817,7 @@ function searchDepth(cube, budget, state, depth1) {
       const nc = cornerMove[cBase + m];
       const nu4 = u4Move[u4 * 18 + m];
       const nd4 = d4Move[d4 * 18 + m];
-      if (g + 1 + Math.max(cs1Prun[nc * 495 + ns], u4Prun[nu4 * 2187 + nt], d4Prun[nd4 * 2187 + nt]) >= state.best) { reached = true; continue; }
+      if (g + 1 + Math.max(u4Prun[nu4 * 2187 + nt], d4Prun[nd4 * 2187 + nt]) >= state.best) { reached = true; continue; }
       path.push(m);
       if (meetWalk(nt, nf, ns, nc, nu4, nd4, g + 1, depth1, face, rem - 1)) reached = true;
       path.pop();
@@ -845,7 +852,7 @@ function searchDepth(cube, budget, state, depth1) {
     // cannot beat the best total. Return true (conservative): this prune says
     // nothing about goal reachability, so ancestors must not write
     // fail-cache entries from it.
-    if (g + Math.max(cs1Prun[corner * 495 + slice], u4Prun[u4 * 2187 + twist], d4Prun[d4 * 2187 + twist]) >= state.best) return true;
+    if (g + Math.max(u4Prun[u4 * 2187 + twist], d4Prun[d4 * 2187 + twist]) >= state.best) return true;
     const fk = p1Key(twist, flip, slice, prevFace);
     if (remaining >= 3) {
       const fr = hashGet(P1_FAIL_HASH, fk);
@@ -879,7 +886,7 @@ function searchDepth(cube, budget, state, depth1) {
       const nc = cornerMove[cBase + m];
       const nu4 = u4Move[u4 * 18 + m];
       const nd4 = d4Move[d4 * 18 + m];
-      const cs1 = Math.max(cs1Prun[nc * 495 + ns], u4Prun[nu4 * 2187 + nt], d4Prun[nd4 * 2187 + nt]);
+      const cs1 = Math.max(u4Prun[nu4 * 2187 + nt], d4Prun[nd4 * 2187 + nt]);
       if (g + 1 + cs1 >= state.best) { cornerPruned = true; continue; }
       // Order children by combined promise (phase-1 h and total-length bound).
       sc.m[cnt] = m; sc.t[cnt] = nt; sc.f[cnt] = nf; sc.s[cnt] = ns; sc.h[cnt] = Math.max(ch, cs1, cMeet); sc.o[cnt] = cnt; sc.c[cnt] = nc; sc.u[cnt] = nu4; sc.d[cnt] = nd4;
@@ -1005,7 +1012,7 @@ function unviewMoves(moves, view) {
 // ---------------------------------------------------------------------------
 // Per-cube solving with a shared deterministic node budget.
 // ---------------------------------------------------------------------------
-const TOTAL_NODE_BUDGET = 22000000;
+const TOTAL_NODE_BUDGET = 20000000;
 const PROBE_BUDGET = 60000;
 const CHUNKS = [150000, 400000, 900000, 2000000, 4000000, 8000000, 16000000, 32000000, 48000000];
 
